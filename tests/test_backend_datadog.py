@@ -249,6 +249,29 @@ def test_datadog_field_name_with_whitespace(datadog_backend: DatadogBackend):
     )
 
 
+def test_datadog_keywords(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Keywords
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        keywords:
+                            - "*cmd.exe /c*"
+                            - "abc*"
+                            - "plain value"
+                        condition: keywords
+                """
+            )
+        )
+        == ['*cmd.exe\\ /c* OR abc* OR "plain\\ value"']
+    )
+
+
 #################################### Sigma to Datadog Rule Conversion Tests ##########################################
 def test_datadog_siem_rule_output(datadog_backend: DatadogBackend):
     sigma_rule = SigmaCollection.from_yaml(

@@ -10,7 +10,7 @@ from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 from sigma.pipelines.datadog import datadog_pipeline
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
-from sigma.types import SigmaCompareExpression, SigmaRegularExpression
+from sigma.types import SigmaCompareExpression, SigmaRegularExpression, SigmaString
 
 
 class DatadogBackend(TextQueryBackend):
@@ -151,6 +151,16 @@ class DatadogBackend(TextQueryBackend):
         raise SigmaFeatureNotSupportedByBackendError(
             "Regular expressions are not currently supported in Datadog's rule query format"
         )
+
+    def convert_condition_val_str(self, cond: Any, state: Any) -> str:
+        """
+        Keywords are converted into a quoted phrase search. Datadog ignores wildcards inside double quotes,
+        so keywords containing wildcards are emitted unquoted. Special characters and whitespace are escaped
+        by convert_value_str in both cases.
+        """
+        if isinstance(cond.value, SigmaString) and cond.value.contains_special():
+            return self.convert_value_str(cond.value, state)
+        return super().convert_condition_val_str(cond, state)
 
     def cloud_provider_groupby(self, provider: str) -> List[str]:
         """
