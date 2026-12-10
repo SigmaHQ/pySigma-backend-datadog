@@ -152,6 +152,10 @@ class DatadogBackend(TextQueryBackend):
             "Regular expressions are not currently supported in Datadog's rule query format"
         )
 
+    # Datadog rule case statuses are info, low, medium, high and critical. Sigma's "informational" has no
+    # direct counterpart and is rejected by the API.
+    siem_rule_status_mapping: ClassVar[Dict[str, str]] = {"informational": "info"}
+
     def cloud_provider_groupby(self, provider: str) -> List[str]:
         """
         Helper function to return appropriate group by fields in Datadog based on the cloud provider
@@ -203,7 +207,9 @@ class DatadogBackend(TextQueryBackend):
                 {
                     "name": "",
                     "status": (
-                        str(rule.level.name).lower()
+                        self.siem_rule_status_mapping.get(
+                            rule.level.name.lower(), rule.level.name.lower()
+                        )
                         if rule.level is not None
                         else "low"
                     ),
