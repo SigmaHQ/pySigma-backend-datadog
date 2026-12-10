@@ -183,6 +183,50 @@ def test_datadog_filters(datadog_backend: DatadogBackend):
     )
 
 
+def test_datadog_field_null(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Field Null
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA: null
+                        condition: sel
+                """
+            )
+        )
+        == ["-@fieldA:*"]
+    )
+
+
+def test_datadog_field_null_negated(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Negated Field Null
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA: null
+                        filter:
+                            fieldB: valueB
+                        condition: filter and not sel
+                """
+            )
+        )
+        == ["@fieldB:valueB AND (NOT -@fieldA:*)"]
+    )
+
+
 def test_datadog_wildcard_expression(datadog_backend: DatadogBackend):
     assert (
         datadog_backend.convert(
