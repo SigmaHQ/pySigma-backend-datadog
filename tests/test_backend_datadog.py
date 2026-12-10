@@ -3,6 +3,7 @@ import pytest
 import json
 import re
 from sigma.collection import SigmaCollection
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 
 from sigma.backends.datadog import DatadogBackend
 
@@ -205,6 +206,27 @@ def test_datadog_wildcard_expression(datadog_backend: DatadogBackend):
         )
         == ["@fieldA:valueA OR @fieldA:valueB OR @fieldA:valueC*"]
     )
+
+
+def test_datadog_fieldref_not_supported(datadog_backend: DatadogBackend):
+    with pytest.raises(
+        SigmaFeatureNotSupportedByBackendError, match="Field references"
+    ):
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Fieldref
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA|fieldref: fieldB
+                        condition: sel
+                """
+            )
+        )
 
 
 def test_datadog_cidr_query(datadog_backend: DatadogBackend):

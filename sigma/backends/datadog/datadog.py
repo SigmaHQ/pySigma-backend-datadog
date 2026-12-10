@@ -101,15 +101,8 @@ class DatadogBackend(TextQueryBackend):
         SigmaCompareExpression.CompareOperators.LTE: ">=",
     }
 
-    # Expression for comparing two event fields
-    # Expression for comparing two event fields
-    field_equals_field_expression: ClassVar[Optional[str]] = (
-        "{field1}:{field2}"  # Field comparison expression with the placeholders {field1} and {field2} corresponding to left field and right value side of Sigma detection item
-    )
-    field_equals_field_escaping_quoting: Tuple[bool, bool] = (
-        True,
-        True,
-    )  # If regular field-escaping/quoting is applied to field1 and field2. A custom escaping/quoting can be implemented in the convert_condition_field_eq_field_escape_and_quote method.
+    # Comparing two event fields is not supported by the Datadog search syntax. "{field1}:{field2}" would
+    # silently search for the field name as a literal value, see convert_condition_field_eq_field.
 
     # Null/None expressions
     # https://datadoghq.atlassian.net/wiki/spaces/TS/pages/454787474/Log+search+syntax+101#Searching-for-logs-that-don%E2%80%99t-have-a-specific-value-(same-for-attributes)
@@ -150,6 +143,15 @@ class DatadogBackend(TextQueryBackend):
         """
         raise SigmaFeatureNotSupportedByBackendError(
             "Regular expressions are not currently supported in Datadog's rule query format"
+        )
+
+    def convert_condition_field_eq_field(self, cond: Any, state: Any) -> None:
+        """
+        This function unconditionally raises an exception because Datadog's search syntax can't compare the
+        values of two fields.
+        """
+        raise SigmaFeatureNotSupportedByBackendError(
+            "Field references (fieldref modifier) are not supported by Datadog's query syntax"
         )
 
     def cloud_provider_groupby(self, provider: str) -> List[str]:
