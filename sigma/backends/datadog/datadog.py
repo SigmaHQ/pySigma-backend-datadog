@@ -187,12 +187,17 @@ class DatadogBackend(TextQueryBackend):
         https://www.datadoghq.com/blog/writing-datadog-security-detection-rules/
         """
 
+        # Restrict the query to the log source only if the rule names a service. The query is
+        # parenthesised because the implicit AND after the source filter binds tighter than OR.
+        if rule.logsource.service:
+            query = f"source:{rule.logsource.service} ({query})"
+
         siem_rule = {
             "name": f"Sigma Threshold Detection - {rule.title}",
             "type": "log_detection",
             "queries": [
                 {
-                    "query": f"source:{rule.logsource.service} " + query,
+                    "query": query,
                     "groupByFields": self.cloud_provider_groupby(
                         rule.logsource.service
                     ),

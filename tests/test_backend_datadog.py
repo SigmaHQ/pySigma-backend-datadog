@@ -272,7 +272,7 @@ def test_datadog_siem_rule_output(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @fieldA:valueA AND @fieldB:valueB",
+                "query": "source:cloudtrail (@fieldA:valueA AND @fieldB:valueB)",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -326,7 +326,7 @@ def test_datadog_siem_rule_output_with_tags(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @fieldA:valueA AND @fieldB:valueB",
+                "query": "source:cloudtrail (@fieldA:valueA AND @fieldB:valueB)",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -389,7 +389,7 @@ def test_cloudtrail_rule(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @userIdentity.type:Root AND (NOT @eventType:AwsServiceEvent)",
+                "query": "source:cloudtrail (@userIdentity.type:Root AND (NOT @eventType:AwsServiceEvent))",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -455,7 +455,7 @@ def test_cloudtrail_rule_with_filters(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @answer:* AND @ttl:\\>0 AND @ttl:\\<10",
+                "query": "source:cloudtrail (@answer:* AND @ttl:\\>0 AND @ttl:\\<10)",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -516,7 +516,7 @@ def test_azure_rule_from_auditlogs(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:azure.* @CategoryValue:Woof AND @ResourceProviderValue:Treats AND @ResourceId:*1234* AND @OperationNameValue:Ball",
+                "query": "source:azure.* (@CategoryValue:Woof AND @ResourceProviderValue:Treats AND @ResourceId:*1234* AND @OperationNameValue:Ball)",
                 "groupByFields": ["@usr.id"],
                 "distinctFields": [],
             }
@@ -576,7 +576,7 @@ def test_azure_rule_from_signin(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:azure.* @CategoryValue:Woof AND @ResourceProviderValue:Quack AND @ResourceId:*Meow* AND @OperationNameValue:Moo",
+                "query": "source:azure.* (@CategoryValue:Woof AND @ResourceProviderValue:Quack AND @ResourceId:*Meow* AND @OperationNameValue:Moo)",
                 "groupByFields": ["@usr.id"],
                 "distinctFields": [],
             }
@@ -601,6 +601,52 @@ def test_azure_rule_from_signin(datadog_backend: DatadogBackend):
     deserialized_conversion_result = json.loads(dd_rule_from_sigma_rule[0])
 
     sigma_to_dd_rule_structure_tests(deserialized_conversion_result, expected_dd_rule)
+
+
+def test_datadog_siem_rule_query_or(datadog_backend: DatadogBackend):
+    sigma_rule = SigmaCollection.from_yaml(
+        """
+            title: Test DD SIEM Rule OR Query
+            status: test
+            logsource:
+                service: cloudtrail
+                product: aws
+            detection:
+                sel1:
+                    fieldA: valueA
+                sel2:
+                    fieldB: valueB
+                condition: sel1 or sel2
+        """
+    )
+    dd_rule = json.loads(
+        datadog_backend.convert(sigma_rule, output_format="siem_rule")[0]
+    )
+    assert (
+        dd_rule["queries"][0]["query"]
+        == "source:cloudtrail (@fieldA:valueA OR @fieldB:valueB)"
+    )
+
+
+def test_datadog_siem_rule_without_service(datadog_backend: DatadogBackend):
+    sigma_rule = SigmaCollection.from_yaml(
+        """
+            title: Test DD SIEM Rule Without Service
+            status: test
+            logsource:
+                product: linux
+            detection:
+                sel1:
+                    fieldA: valueA
+                sel2:
+                    fieldB: valueB
+                condition: sel1 or sel2
+        """
+    )
+    dd_rule = json.loads(
+        datadog_backend.convert(sigma_rule, output_format="siem_rule")[0]
+    )
+    assert dd_rule["queries"][0]["query"] == "@fieldA:valueA OR @fieldB:valueB"
 
 
 def test_gcp_rule(datadog_backend: DatadogBackend):
@@ -639,7 +685,7 @@ def test_gcp_rule(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:gcp @gcp.audit.method_name:v*.Compute.Firewalls.Delete",
+                "query": "source:gcp (@gcp.audit.method_name:v*.Compute.Firewalls.Delete)",
                 "groupByFields": ["project_id", "@usr.id"],
                 "distinctFields": [],
             }
