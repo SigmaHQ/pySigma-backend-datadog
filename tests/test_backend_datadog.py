@@ -249,6 +249,94 @@ def test_datadog_field_name_with_whitespace(datadog_backend: DatadogBackend):
     )
 
 
+def test_datadog_field_exists(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Field Exists
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA|exists: true
+                        condition: sel
+                """
+            )
+        )
+        == ["@fieldA:*"]
+    )
+
+
+def test_datadog_field_not_exists(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Field Not Exists
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA|exists: false
+                        condition: sel
+                """
+            )
+        )
+        == ["-@fieldA:*"]
+    )
+
+
+def test_datadog_field_not_exists_in_or(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Field Not Exists In OR
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel1:
+                            fieldA|exists: false
+                        sel2:
+                            fieldB: valueB
+                        condition: sel1 or sel2
+                """
+            )
+        )
+        == ["-@fieldA:* OR @fieldB:valueB"]
+    )
+
+
+def test_datadog_field_not_exists_negated(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Negated Field Not Exists
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA|exists: false
+                        filter:
+                            fieldB: valueB
+                        condition: filter and not sel
+                """
+            )
+        )
+        == ["@fieldB:valueB AND (NOT -@fieldA:*)"]
+    )
+
+
 #################################### Sigma to Datadog Rule Conversion Tests ##########################################
 def test_datadog_siem_rule_output(datadog_backend: DatadogBackend):
     sigma_rule = SigmaCollection.from_yaml(

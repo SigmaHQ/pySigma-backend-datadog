@@ -119,8 +119,10 @@ class DatadogBackend(TextQueryBackend):
     field_exists_expression: ClassVar[str] = (
         "{field}:*"  # Expression for field existence as format string with {field} placeholder for field name
     )
+    # Datadog documents "-@attribute:*" for logs that don't contain an attribute:
+    # https://docs.datadoghq.com/logs/explorer/search_syntax/
     field_not_exists_expression: ClassVar[str] = (
-        "NOT ({field})"  # Expression for field non-existence as format string with {field} placeholder for field name. If not set, field_exists_expression is negated with boolean NOT.
+        "-{field}:*"  # Expression for field non-existence as format string with {field} placeholder for field name. If not set, field_exists_expression is negated with boolean NOT.
     )
 
     # Field value in list, e.g. "field in (value list)" or "field contains all (value list)"
