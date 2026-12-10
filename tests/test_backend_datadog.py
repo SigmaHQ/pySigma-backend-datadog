@@ -179,7 +179,7 @@ def test_datadog_filters(datadog_backend: DatadogBackend):
                 """
             )
         )
-        == ["@Product:*examplePhrase* AND (NOT @Image:*\\client32.exe)"]
+        == ["@Product:*examplePhrase* AND (NOT @Image:*\\\\client32.exe)"]
     )
 
 
@@ -246,6 +246,79 @@ def test_datadog_field_name_with_whitespace(datadog_backend: DatadogBackend):
             )
         )
         == ["@field\\ name:value"]  # double slash is escaping the escape character
+    )
+
+
+def test_datadog_escape_backslash_and_colon(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                r"""
+                title: Test DD Escaping
+                status: test
+                logsource:
+                    product: windows
+                    category: process_creation
+                detection:
+                    sel:
+                        Image|endswith: '\cmd.exe'
+                        CurrentDirectory: 'C:\Windows\System32\'
+                        CommandLine|contains: 'C:\Users\'
+                    condition: sel
+            """
+            )
+        )
+        == [
+            r"@Image:*\\cmd.exe AND @CurrentDirectory:C\:\\Windows\\System32\\ AND @CommandLine:*C\:\\Users\\*"
+        ]
+    )
+
+
+def test_datadog_escape_escaped_wildcard(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                r"""
+                title: Test DD Escaped Wildcard
+                status: test
+                logsource:
+                    product: windows
+                    category: process_creation
+                detection:
+                    sel:
+                        CommandLine: 'a\*b*'
+                    condition: sel
+            """
+            )
+        )
+        == [r"@CommandLine:a\*b*"]
+    )
+
+
+@pytest.mark.parametrize(
+    "modifier,operator",
+    [("lt", "<"), ("lte", "<="), ("gt", ">"), ("gte", ">=")],
+)
+def test_datadog_compare_operators(
+    datadog_backend: DatadogBackend, modifier: str, operator: str
+):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                f"""
+                title: Test DD Compare
+                status: test
+                logsource:
+                    service: cloudtrail
+                    product: aws
+                detection:
+                    sel:
+                        count|{modifier}: 10
+                    condition: sel
+            """
+            )
+        )
+        == [f"@count:{operator}10"]
     )
 
 
