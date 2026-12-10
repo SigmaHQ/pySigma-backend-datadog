@@ -89,6 +89,10 @@ class DatadogBackend(TextQueryBackend):
 
     re_escape_char: ClassVar[str] = "\\"
 
+    # CIDR matching with Datadog's native CIDR() function (IPv4 and IPv6):
+    # https://docs.datadoghq.com/logs/explorer/search_syntax/
+    cidr_expression: ClassVar[str] = "CIDR({field},{value})"
+
     # Numeric comparison operators
     compare_op_expression: ClassVar[str] = (
         "{field}:{operator}{value}"  # Compare operation query as format string with placeholders {field}, {operator} and {value}

@@ -224,7 +224,34 @@ def test_datadog_cidr_query(datadog_backend: DatadogBackend):
                 """
             )
         )
-        == ["@field:192.168.*"]
+        == ["CIDR(@field,192.168.0.0/16)"]
+    )
+
+
+def test_datadog_cidr_query_ipv6_and_list(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD CIDR IPv6
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            field|cidr:
+                                - 10.0.0.0/8
+                                - fe80::/10
+                        filter:
+                            field|cidr: 10.1.0.0/16
+                        condition: sel and not filter
+                """
+            )
+        )
+        == [
+            "(CIDR(@field,10.0.0.0/8) OR CIDR(@field,fe80::/10)) AND (NOT CIDR(@field,10.1.0.0/16))"
+        ]
     )
 
 
