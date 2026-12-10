@@ -353,6 +353,37 @@ def test_datadog_siem_rule_output_with_tags(datadog_backend: DatadogBackend):
     sigma_to_dd_rule_structure_tests(deserialized_conversion_result, expected_dd_rule)
 
 
+@pytest.mark.parametrize(
+    "level,status",
+    [
+        ("informational", "info"),
+        ("low", "low"),
+        ("medium", "medium"),
+        ("high", "high"),
+        ("critical", "critical"),
+    ],
+)
+def test_datadog_siem_rule_status(datadog_backend: DatadogBackend, level, status):
+    sigma_rule = SigmaCollection.from_yaml(
+        f"""
+            title: Test DD SIEM Rule Status
+            status: test
+            level: {level}
+            logsource:
+                service: cloudtrail
+                product: aws
+            detection:
+                sel:
+                    fieldA: valueA
+                condition: sel
+        """
+    )
+    dd_rule = json.loads(
+        datadog_backend.convert(sigma_rule, output_format="siem_rule")[0]
+    )
+    assert dd_rule["cases"][0]["status"] == status
+
+
 def test_cloudtrail_rule(datadog_backend: DatadogBackend):
     sigma_rule = SigmaCollection.from_yaml(
         """
