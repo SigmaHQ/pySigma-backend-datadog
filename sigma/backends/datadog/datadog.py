@@ -152,6 +152,10 @@ class DatadogBackend(TextQueryBackend):
             "Regular expressions are not currently supported in Datadog's rule query format"
         )
 
+    # Datadog rule case statuses are info, low, medium, high and critical. Sigma's "informational" has no
+    # direct counterpart and is rejected by the API.
+    siem_rule_status_mapping: ClassVar[Dict[str, str]] = {"informational": "info"}
+
     def convert_condition_field_eq_field(self, cond: Any, state: Any) -> None:
         """
         This function unconditionally raises an exception because Datadog's search syntax can't compare the
@@ -217,7 +221,9 @@ class DatadogBackend(TextQueryBackend):
                 {
                     "name": "",
                     "status": (
-                        str(rule.level.name).lower()
+                        self.siem_rule_status_mapping.get(
+                            rule.level.name.lower(), rule.level.name.lower()
+                        )
                         if rule.level is not None
                         else "low"
                     ),
