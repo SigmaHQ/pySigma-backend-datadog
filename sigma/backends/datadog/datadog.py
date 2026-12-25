@@ -73,9 +73,9 @@ class DatadogBackend(TextQueryBackend):
     )
     wildcard_multi: ClassVar[str] = "*"  # Character used as multi-character wildcard
     wildcard_single: ClassVar[str] = "*"  # Character used as single-character wildcard
-    add_escaped: ClassVar[str] = (
-        ' + - = && || ! ( ) { } [ ] < > ^ “ ” ~ * ? " # '  # Characters quoted in addition to wildcards and string quote
-    )
+    # Characters escaped in addition to wildcards and string quote, see
+    # https://docs.datadoghq.com/logs/explorer/search_syntax/#escape-special-characters-and-spaces
+    add_escaped: ClassVar[str] = ' + - = && || ! ( ) { } [ ] < > ^ “ ” ~ * ? " # : \\ '
     bool_values: ClassVar[Dict[bool, str]] = {
         True: "true",
         False: "false",
@@ -89,6 +89,10 @@ class DatadogBackend(TextQueryBackend):
 
     re_escape_char: ClassVar[str] = "\\"
 
+    # CIDR matching with Datadog's native CIDR() function (IPv4 and IPv6):
+    # https://docs.datadoghq.com/logs/explorer/search_syntax/
+    cidr_expression: ClassVar[str] = "CIDR({field},{value})"
+
     # Numeric comparison operators
     compare_op_expression: ClassVar[str] = (
         "{field}:{operator}{value}"  # Compare operation query as format string with placeholders {field}, {operator} and {value}
@@ -98,22 +102,16 @@ class DatadogBackend(TextQueryBackend):
         SigmaCompareExpression.CompareOperators.GT: ">",
         SigmaCompareExpression.CompareOperators.GTE: ">=",
         SigmaCompareExpression.CompareOperators.LT: "<",
-        SigmaCompareExpression.CompareOperators.LTE: ">=",
+        SigmaCompareExpression.CompareOperators.LTE: "<=",
     }
 
-    # Expression for comparing two event fields
-    # Expression for comparing two event fields
-    field_equals_field_expression: ClassVar[Optional[str]] = (
-        "{field1}:{field2}"  # Field comparison expression with the placeholders {field1} and {field2} corresponding to left field and right value side of Sigma detection item
-    )
-    field_equals_field_escaping_quoting: Tuple[bool, bool] = (
-        True,
-        True,
-    )  # If regular field-escaping/quoting is applied to field1 and field2. A custom escaping/quoting can be implemented in the convert_condition_field_eq_field_escape_and_quote method.
+    # Comparing two event fields is not supported by the Datadog search syntax. "{field1}:{field2}" would
+    # silently search for the field name as a literal value, see convert_condition_field_eq_field.
 
     # Null/None expressions
-    # https://datadoghq.atlassian.net/wiki/spaces/TS/pages/454787474/Log+search+syntax+101#Searching-for-logs-that-don%E2%80%99t-have-a-specific-value-(same-for-attributes)
-    field_null_expression: ClassVar[str] = "-{field}:[0* TO z*] AND {field}:*"
+    # Sigma's null matches events where the field is missing. Datadog documents "-@attribute:*" for logs that
+    # don't contain an attribute: https://docs.datadoghq.com/logs/explorer/search_syntax/
+    field_null_expression: ClassVar[str] = "-{field}:*"
 
     # Field existence condition expressions.
     field_exists_expression: ClassVar[str] = (
@@ -154,6 +152,15 @@ class DatadogBackend(TextQueryBackend):
             "Regular expressions are not currently supported in Datadog's rule query format"
         )
 
+    def convert_condition_field_eq_field(self, cond: Any, state: Any) -> None:
+        """
+        This function unconditionally raises an exception because Datadog's search syntax can't compare the
+        values of two fields.
+        """
+        raise SigmaFeatureNotSupportedByBackendError(
+            "Field references (fieldref modifier) are not supported by Datadog's query syntax"
+        )
+
     def cloud_provider_groupby(self, provider: str) -> List[str]:
         """
         Helper function to return appropriate group by fields in Datadog based on the cloud provider
@@ -189,12 +196,17 @@ class DatadogBackend(TextQueryBackend):
         https://www.datadoghq.com/blog/writing-datadog-security-detection-rules/
         """
 
+        # Restrict the query to the log source only if the rule names a service. The query is
+        # parenthesised because the implicit AND after the source filter binds tighter than OR.
+        if rule.logsource.service:
+            query = f"source:{rule.logsource.service} ({query})"
+
         siem_rule = {
             "name": f"Sigma Threshold Detection - {rule.title}",
             "type": "log_detection",
             "queries": [
                 {
-                    "query": f"source:{rule.logsource.service} " + query,
+                    "query": query,
                     "groupByFields": self.cloud_provider_groupby(
                         rule.logsource.service
                     ),
