@@ -73,9 +73,9 @@ class DatadogBackend(TextQueryBackend):
     )
     wildcard_multi: ClassVar[str] = "*"  # Character used as multi-character wildcard
     wildcard_single: ClassVar[str] = "*"  # Character used as single-character wildcard
-    add_escaped: ClassVar[str] = (
-        ' + - = && || ! ( ) { } [ ] < > ^ “ ” ~ * ? " # '  # Characters quoted in addition to wildcards and string quote
-    )
+    # Characters escaped in addition to wildcards and string quote, see
+    # https://docs.datadoghq.com/logs/explorer/search_syntax/#escape-special-characters-and-spaces
+    add_escaped: ClassVar[str] = ' + - = && || ! ( ) { } [ ] < > ^ “ ” ~ * ? " # : \\ '
     bool_values: ClassVar[Dict[bool, str]] = {
         True: "true",
         False: "false",
@@ -98,7 +98,7 @@ class DatadogBackend(TextQueryBackend):
         SigmaCompareExpression.CompareOperators.GT: ">",
         SigmaCompareExpression.CompareOperators.GTE: ">=",
         SigmaCompareExpression.CompareOperators.LT: "<",
-        SigmaCompareExpression.CompareOperators.LTE: ">=",
+        SigmaCompareExpression.CompareOperators.LTE: "<=",
     }
 
     # Expression for comparing two event fields
