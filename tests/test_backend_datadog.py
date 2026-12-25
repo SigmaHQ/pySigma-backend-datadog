@@ -3,6 +3,7 @@ import pytest
 import json
 import re
 from sigma.collection import SigmaCollection
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 
 from sigma.backends.datadog import DatadogBackend
 
@@ -179,7 +180,51 @@ def test_datadog_filters(datadog_backend: DatadogBackend):
                 """
             )
         )
-        == ["@Product:*examplePhrase* AND (NOT @Image:*\\client32.exe)"]
+        == ["@Product:*examplePhrase* AND (NOT @Image:*\\\\client32.exe)"]
+    )
+
+
+def test_datadog_field_null(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Field Null
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA: null
+                        condition: sel
+                """
+            )
+        )
+        == ["-@fieldA:*"]
+    )
+
+
+def test_datadog_field_null_negated(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Negated Field Null
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA: null
+                        filter:
+                            fieldB: valueB
+                        condition: filter and not sel
+                """
+            )
+        )
+        == ["@fieldB:valueB AND (NOT -@fieldA:*)"]
     )
 
 
@@ -207,6 +252,27 @@ def test_datadog_wildcard_expression(datadog_backend: DatadogBackend):
     )
 
 
+def test_datadog_fieldref_not_supported(datadog_backend: DatadogBackend):
+    with pytest.raises(
+        SigmaFeatureNotSupportedByBackendError, match="Field references"
+    ):
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD Fieldref
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            fieldA|fieldref: fieldB
+                        condition: sel
+                """
+            )
+        )
+
+
 def test_datadog_cidr_query(datadog_backend: DatadogBackend):
     assert (
         datadog_backend.convert(
@@ -224,7 +290,34 @@ def test_datadog_cidr_query(datadog_backend: DatadogBackend):
                 """
             )
         )
-        == ["@field:192.168.*"]
+        == ["CIDR(@field,192.168.0.0/16)"]
+    )
+
+
+def test_datadog_cidr_query_ipv6_and_list(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                    title: Test DD CIDR IPv6
+                    status: test
+                    logsource:
+                        service: cloudtrail
+                        product: aws
+                    detection:
+                        sel:
+                            field|cidr:
+                                - 10.0.0.0/8
+                                - fe80::/10
+                        filter:
+                            field|cidr: 10.1.0.0/16
+                        condition: sel and not filter
+                """
+            )
+        )
+        == [
+            "(CIDR(@field,10.0.0.0/8) OR CIDR(@field,fe80::/10)) AND (NOT CIDR(@field,10.1.0.0/16))"
+        ]
     )
 
 
@@ -246,6 +339,79 @@ def test_datadog_field_name_with_whitespace(datadog_backend: DatadogBackend):
             )
         )
         == ["@field\\ name:value"]  # double slash is escaping the escape character
+    )
+
+
+def test_datadog_escape_backslash_and_colon(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                r"""
+                title: Test DD Escaping
+                status: test
+                logsource:
+                    product: windows
+                    category: process_creation
+                detection:
+                    sel:
+                        Image|endswith: '\cmd.exe'
+                        CurrentDirectory: 'C:\Windows\System32\'
+                        CommandLine|contains: 'C:\Users\'
+                    condition: sel
+            """
+            )
+        )
+        == [
+            r"@Image:*\\cmd.exe AND @CurrentDirectory:C\:\\Windows\\System32\\ AND @CommandLine:*C\:\\Users\\*"
+        ]
+    )
+
+
+def test_datadog_escape_escaped_wildcard(datadog_backend: DatadogBackend):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                r"""
+                title: Test DD Escaped Wildcard
+                status: test
+                logsource:
+                    product: windows
+                    category: process_creation
+                detection:
+                    sel:
+                        CommandLine: 'a\*b*'
+                    condition: sel
+            """
+            )
+        )
+        == [r"@CommandLine:a\*b*"]
+    )
+
+
+@pytest.mark.parametrize(
+    "modifier,operator",
+    [("lt", "<"), ("lte", "<="), ("gt", ">"), ("gte", ">=")],
+)
+def test_datadog_compare_operators(
+    datadog_backend: DatadogBackend, modifier: str, operator: str
+):
+    assert (
+        datadog_backend.convert(
+            SigmaCollection.from_yaml(
+                f"""
+                title: Test DD Compare
+                status: test
+                logsource:
+                    service: cloudtrail
+                    product: aws
+                detection:
+                    sel:
+                        count|{modifier}: 10
+                    condition: sel
+            """
+            )
+        )
+        == [f"@count:{operator}10"]
     )
 
 
@@ -272,7 +438,7 @@ def test_datadog_siem_rule_output(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @fieldA:valueA AND @fieldB:valueB",
+                "query": "source:cloudtrail (@fieldA:valueA AND @fieldB:valueB)",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -326,7 +492,7 @@ def test_datadog_siem_rule_output_with_tags(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @fieldA:valueA AND @fieldB:valueB",
+                "query": "source:cloudtrail (@fieldA:valueA AND @fieldB:valueB)",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -420,7 +586,7 @@ def test_cloudtrail_rule(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @userIdentity.type:Root AND (NOT @eventType:AwsServiceEvent)",
+                "query": "source:cloudtrail (@userIdentity.type:Root AND (NOT @eventType:AwsServiceEvent))",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -486,7 +652,7 @@ def test_cloudtrail_rule_with_filters(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:cloudtrail @answer:* AND @ttl:\\>0 AND @ttl:\\<10",
+                "query": "source:cloudtrail (@answer:* AND @ttl:\\>0 AND @ttl:\\<10)",
                 "groupByFields": ["@userIdentity.arn"],
                 "distinctFields": [],
             }
@@ -547,7 +713,7 @@ def test_azure_rule_from_auditlogs(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:azure.* @CategoryValue:Woof AND @ResourceProviderValue:Treats AND @ResourceId:*1234* AND @OperationNameValue:Ball",
+                "query": "source:azure.* (@CategoryValue:Woof AND @ResourceProviderValue:Treats AND @ResourceId:*1234* AND @OperationNameValue:Ball)",
                 "groupByFields": ["@usr.id"],
                 "distinctFields": [],
             }
@@ -607,7 +773,7 @@ def test_azure_rule_from_signin(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:azure.* @CategoryValue:Woof AND @ResourceProviderValue:Quack AND @ResourceId:*Meow* AND @OperationNameValue:Moo",
+                "query": "source:azure.* (@CategoryValue:Woof AND @ResourceProviderValue:Quack AND @ResourceId:*Meow* AND @OperationNameValue:Moo)",
                 "groupByFields": ["@usr.id"],
                 "distinctFields": [],
             }
@@ -632,6 +798,52 @@ def test_azure_rule_from_signin(datadog_backend: DatadogBackend):
     deserialized_conversion_result = json.loads(dd_rule_from_sigma_rule[0])
 
     sigma_to_dd_rule_structure_tests(deserialized_conversion_result, expected_dd_rule)
+
+
+def test_datadog_siem_rule_query_or(datadog_backend: DatadogBackend):
+    sigma_rule = SigmaCollection.from_yaml(
+        """
+            title: Test DD SIEM Rule OR Query
+            status: test
+            logsource:
+                service: cloudtrail
+                product: aws
+            detection:
+                sel1:
+                    fieldA: valueA
+                sel2:
+                    fieldB: valueB
+                condition: sel1 or sel2
+        """
+    )
+    dd_rule = json.loads(
+        datadog_backend.convert(sigma_rule, output_format="siem_rule")[0]
+    )
+    assert (
+        dd_rule["queries"][0]["query"]
+        == "source:cloudtrail (@fieldA:valueA OR @fieldB:valueB)"
+    )
+
+
+def test_datadog_siem_rule_without_service(datadog_backend: DatadogBackend):
+    sigma_rule = SigmaCollection.from_yaml(
+        """
+            title: Test DD SIEM Rule Without Service
+            status: test
+            logsource:
+                product: linux
+            detection:
+                sel1:
+                    fieldA: valueA
+                sel2:
+                    fieldB: valueB
+                condition: sel1 or sel2
+        """
+    )
+    dd_rule = json.loads(
+        datadog_backend.convert(sigma_rule, output_format="siem_rule")[0]
+    )
+    assert dd_rule["queries"][0]["query"] == "@fieldA:valueA OR @fieldB:valueB"
 
 
 def test_gcp_rule(datadog_backend: DatadogBackend):
@@ -670,7 +882,7 @@ def test_gcp_rule(datadog_backend: DatadogBackend):
         "type": "log_detection",
         "queries": [
             {
-                "query": "source:gcp @gcp.audit.method_name:v*.Compute.Firewalls.Delete",
+                "query": "source:gcp (@gcp.audit.method_name:v*.Compute.Firewalls.Delete)",
                 "groupByFields": ["project_id", "@usr.id"],
                 "distinctFields": [],
             }
